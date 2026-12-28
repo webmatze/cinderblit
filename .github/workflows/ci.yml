@@ -1,0 +1,87 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  test:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # 26.04 is the first Ubuntu LTS with a package for SDL3
+          - { name: Linux, os: ubuntu-26.04 }
+          - { name: macOS, os: macos-26 }
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: SDL3 and software OpenGL (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libsdl3-dev libegl1 libgles2 libgl1-mesa-dri
+
+      - name: SDL3 (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          brew install sdl3
+          echo "LIBRARY_PATH=$(brew --prefix)/lib" >> "$GITHUB_ENV"
+
+      - name: Rust
+        run: |
+          rustup toolchain install stable --profile minimal --component clippy
+          rustup default stable
+
+      - uses: Swatinem/rust-cache@2201cc584a476d1b508be977bbe4b7d1c7a52e9c # v2.9.3
+
+      - name: Build
+        run: cargo build --workspace --all-targets --locked
+
+      # fails on what clippy takes for a mistake, matters of style are only listed
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets --locked
+
+      - name: Tests
+        run: cargo test --workspace --locked
+
+      # The renderer has no unit tests: draw without a window, and the second
+      # picture of each game has to differ from the first.
+      - name: Pictures
+        env:
+          LAST_TRAM_DIR: ${{ runner.temp }}/saves
+        run: |
+          mkdir -p shots
+          ./target/debug/examples/hello shots 1280x720 "wait 30; shot shots/hello-a.png; hold right+up 20; shot shots/hello-b.png"
+          ./target/debug/last-tram shots 1280x800 "stage 1; wait 220; shot shots/tram-a.png; hold right 40; shot shots/tram-b.png"
+          for g in hello tram; do
+            if cmp -s "shots/$g-a.png" "shots/$g-b.png"; then
+              echo "::error::$g: nothing moves in the pictures"
+              exit 1
+            fi
+          done
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: pictures-${{ matrix.name }}
+          path: shots/
+          if-no-files-found: ignore
+          retention-days: 14
