@@ -1,0 +1,26 @@
+[package]
+name = "cinderblit"
+version = "0.1.0"
+edition = "2021"
+description = "Small 2D pixel-art engine: deferred lighting, bloom, live synth"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/webmatze/cinderblit"
+# not meant for crates.io yet
+publish = false
+
+[dependencies]
+sdl3 = "0.23"
+glow = "0.18"
+png = "0.18"
+
+[workspace]
+members = ["examples/last-tram"]
+
+# fast sim/art even in dev builds
+[profile.dev]
+opt-level = 2
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+strip = true
